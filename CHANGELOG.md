@@ -4,6 +4,21 @@ Notable changes to *grazr*, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the versions
 follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Fixed
+
+- An account whose stored login is missing, or has no refresh left, is passed
+  over for the next one instead of being swapped to. The log and a toast say
+  which account to enrol again. A swap asked for by name refuses it. Issue 16.
+- A swap is refused when the live login is the one stored for another account
+  than the one Claude names, so a login is never parked in the wrong account's
+  slot. Issue 17.
+- Keychain errors in the log have long token-like text scrubbed, not only hex.
+  Issue 20.
+- Logging in for enrolment uses a new folder every time, never one an aborted
+  enrolment left behind. Issue 21.
+
 ## 0.6.0 - 2026-11-04
 
 ### Added
