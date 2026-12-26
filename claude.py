@@ -306,7 +306,7 @@ def unusable_login(store, account_id):
         )
     except (AttributeError, KeyError, TypeError, ValueError):
         return None
-    if refresh_expires_at is not None and refresh_expires_at <= time.time() * 1000:
+    if refresh_expires_at is not None and refresh_expires_at <= datetime.now(timezone.utc).timestamp() * 1000:
         return "its stored login has no refresh left"
     return None
 
