@@ -17,6 +17,7 @@ import os
 import shlex
 import subprocess
 import sys
+import tempfile
 import termios
 import tty
 from collections import namedtuple
@@ -1097,10 +1098,9 @@ def enrol(runtime=None):
     if choice == "s":
         return _enrol_from(runtime, None)
 
-    source = os.path.abspath(
-        os.path.join(paths.accounts_dir, "..", "enrol-%d" % os.getpid())
-    )
-    os.makedirs(source, mode=0o700, exist_ok=True)
+    parent = os.path.abspath(os.path.join(paths.accounts_dir, ".."))
+    os.makedirs(parent, exist_ok=True)
+    source = tempfile.mkdtemp(prefix="enrol-", dir=parent)
     # Everything after the directory exists is inside the try: an abort at the
     # browser step or the name prompt would otherwise strand a real credential
     # in the keychain under a service name nothing tracks.

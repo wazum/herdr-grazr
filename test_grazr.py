@@ -1902,6 +1902,40 @@ class InteractiveExitTest(unittest.TestCase):
         self.assertIn("claude", out.getvalue())
         self.assertIn("PATH", out.getvalue())
 
+    def test_a_login_never_starts_in_a_folder_an_aborted_enrolment_left(self):
+        """A killed enrolment leaves its folder behind, and a process id comes
+        round again."""
+        directory = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, directory, True)
+        paths = claude.Paths(
+            config_path=os.path.join(directory, ".claude.json"),
+            config_dir=directory,
+            accounts_dir=os.path.join(directory, "accounts"),
+        )
+        os.mkdir(paths.accounts_dir)
+        runtime = grazr.Runtime(
+            paths=paths,
+            store=FakeStore(),
+            state_dir=directory,
+            config=grazr.load_config(os.path.join(directory, "config.env")),
+        )
+        leftover = os.path.join(directory, "enrol-%d" % os.getpid())
+        os.mkdir(leftover)
+        with open(os.path.join(leftover, ".claude.json"), "w") as handle:
+            handle.write("{}")
+        found = []
+
+        def fake_login(argv, env=None, **kwargs):
+            found.extend(os.listdir(env["CLAUDE_CONFIG_DIR"]))
+            return SimpleNamespace(returncode=1)
+
+        with mock.patch.object(grazr, "read_key", lambda: "l"), \
+                mock.patch.object(subprocess, "run", fake_login), \
+                contextlib.redirect_stdout(io.StringIO()):
+            grazr.enrol(runtime)
+
+        self.assertEqual(found, [])
+
     def test_the_menu_says_how_to_leave(self):
         with mock.patch.object(grazr, "read_key", lambda: "q"), \
                 mock.patch.object(grazr, "_paths", side_effect=AssertionError):
