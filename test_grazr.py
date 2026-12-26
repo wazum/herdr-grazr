@@ -933,6 +933,19 @@ class SecurityRunnerTest(unittest.TestCase):
 
         self.assertNotIn("88888888", str(raised.exception))
 
+    def test_a_token_that_is_not_hex_is_scrubbed_too(self):
+        token = "eyJhbGciOiJIUzI1NiJ9.sk-ant-oat01_Zm9vYmFy-QUJD"
+
+        def fake_subprocess(argv, **kwargs):
+            return SimpleNamespace(returncode=1, stdout="", stderr="security: bad item %s here" % token)
+
+        with self.assertRaises(RuntimeError) as raised:
+            self.store(fake_subprocess).write_live("blob")
+
+        self.assertNotIn("eyJhbGci", str(raised.exception))
+        self.assertNotIn("Zm9vYmFy", str(raised.exception))
+        self.assertIn("security: bad item", str(raised.exception))
+
     def test_the_failure_message_carries_no_credential_hex(self):
         """A failing security call can echo part of the hex payload in its
         error. That message reaches the plugin log, so it must not be repeated."""

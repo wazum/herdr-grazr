@@ -108,8 +108,10 @@ def service_name(config_dir=None):
 def _scrubbed(stderr):
     """security echoes the tail of the blob in its error and the message
     reaches the plugin log. Scrub before trimming, or the cut can leave a hex
-    fragment too short to match."""
-    return re.sub(r"[0-9a-f]{8,}", "<hex>", stderr.strip())[:200]
+    fragment too short to match. A long run that is not hex could be a decoded
+    token. The slash is left out so a path stays readable."""
+    hexless = re.sub(r"[0-9a-f]{8,}", "<hex>", stderr.strip())
+    return re.sub(r"[A-Za-z0-9+=_.-]{20,}", "<token>", hexless)[:200]
 
 
 class KeychainStore:
