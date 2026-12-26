@@ -248,6 +248,14 @@ def rotate(paths, store, active_id, next_id, snapshot):
         renew()
         pending = _pending_swap(paths, store, active_id, leaving)
         if pending is None:
+            owner = _stored_for_another(paths, store, active_id, leaving)
+            renew()
+            if owner:
+                raise RuntimeError(
+                    "The live login is the one stored for %s, but Claude names %s, so grazr "
+                    "is not swapping. Log in to the right account and save it with enrol"
+                    % (owner, accounts.read(paths, active_id).get("name", active_id))
+                )
             parking = _parkable(leaving)
             # The marker goes first, so a retry can tell how far this got.
             _write_swap_marker(paths, active_id, next_id, parking)
@@ -268,6 +276,21 @@ def rotate(paths, store, active_id, next_id, snapshot):
 
     accounts.record_snapshot(paths, active_id, snapshot)
     return _arrival_note(arriving)
+
+
+def _stored_for_another(paths, store, active_id, live):
+    """The name of another enrolled account whose stored login is the live one,
+    or None. Claude's config names the account, nothing in the credential does,
+    and parking under a wrong name loses that account's own login. Once Claude
+    has refreshed the live login it matches no stored copy, so this only
+    catches a login that was put in place and not used since."""
+    for entry in accounts.load(paths, []):
+        if entry.id == active_id:
+            continue
+        parked = store.read_parked(entry.id)
+        if parked is not None and _same_login(live, parked):
+            return entry.name
+    return None
 
 
 def unusable_login(store, account_id):

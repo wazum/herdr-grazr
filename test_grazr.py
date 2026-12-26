@@ -1269,6 +1269,19 @@ class RotateTest(unittest.TestCase):
         self.assertEqual(self.store.parked["uuid-work"], "LIVE-WORK")
         self.assertEqual(self.store.live, "PARKED-PERSONAL")
 
+    def test_a_live_login_that_is_another_accounts_is_not_parked_under_the_one_claude_names(self):
+        """Parked under work, personal's login would come back as work on the
+        next swap, and work's own would be gone."""
+        self.store.live = "PARKED-PERSONAL"
+
+        with self.assertRaises(RuntimeError) as raised:
+            self.run_rotate()
+
+        self.assertEqual(self.store.events, [])
+        self.assertIn(
+            "The live login is the one stored for personal, but Claude names work", str(raised.exception)
+        )
+
     def test_it_moves_the_identity_with_the_credential(self):
         self.run_rotate()
 
