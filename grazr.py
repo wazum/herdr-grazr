@@ -721,10 +721,14 @@ def decide(runtime=None):
         if limits is None:
             return 0
         enrolled = accounts.load(paths, config.accounts)
+        usable = _usable(runtime, enrolled, active, now)
         decision = core.decide(
-            limits, active, enrolled, now, config.thresholds,
+            limits, active, usable, now, config.thresholds,
             _per_account(config, enrolled), config.return_margin,
         )
+        # The skipped accounts exist, and each skip has said what to do.
+        if decision == "unenrolled" and len(usable) < len(enrolled):
+            decision = "stay"
         # rotate refuses this too, but a raised error suits the person who just
         # pressed a key, not every message of every pane.
         if isinstance(decision, tuple):
@@ -748,6 +752,23 @@ def decide(runtime=None):
     if line and (moved or not _logged_last(state_dir, line)):
         _log(state_dir, now, line)
     return 0
+
+
+def _usable(runtime, enrolled, active, now):
+    """The accounts a swap can really move to, with the active one. Each one
+    left out is reported once."""
+    usable = []
+    for entry in enrolled:
+        reason = None if entry.id == active else claude.unusable_login(runtime.store, entry.id)
+        if reason is None:
+            usable.append(entry)
+            continue
+        line = "Skipped %s: %s. Enrol it again" % (entry.name, reason)
+        if _announce_once(
+            runtime.state_dir, "unusable:%s:%s" % (entry.id, reason), "grazr: %s skipped" % entry.name, line
+        ):
+            _log(runtime.state_dir, now, line)
+    return usable
 
 
 def _latest_reading(paths, active):
@@ -969,6 +990,9 @@ def swap(runtime=None, target=None):
             if next_id == active:
                 return _refuse_swap("Already on %s" % _name_of(enrolled, active))
             chosen = next(entry for entry in enrolled if entry.id == next_id)
+            unusable = claude.unusable_login(store, next_id)
+            if unusable:
+                return _refuse_swap("Not swapping to %s: %s. Enrol it again" % (chosen.name, unusable))
             if core.next_account(
                 active, [chosen], now, config.thresholds, _per_account(config, enrolled)
             ) is None:
@@ -983,7 +1007,8 @@ def swap(runtime=None, target=None):
         else:
             enrolled = accounts.load(paths, config.accounts)
             next_id = core.next_account(
-                active, enrolled, now, config.thresholds, _per_account(config, enrolled)
+                active, _usable(runtime, enrolled, active, now), now, config.thresholds,
+                _per_account(config, enrolled),
             )
         if next_id is None:
             # The account you are on is never a swap target, so its reset says

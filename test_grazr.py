@@ -2662,11 +2662,22 @@ class EnrolledPairFixture(unittest.TestCase):
             with open(os.path.join(self.state_dir, "accounts", identifier + ".json"), "w") as f:
                 json.dump({"name": name, "oauthAccount": {"accountUuid": identifier}}, f)
         self.write_config('ACCOUNTS="work personal"\n')
+        self.parked = {"uuid-work": self.login(), "uuid-personal": self.login()}
         self.rotations = []
         self.refusal = None
         self.notices = []
         self.tags = []
         self.lock_free_while_tagging = []
+
+    def login(self, refresh_runs_for=timedelta(days=20)):
+        refresh_expires_at = (datetime.now(timezone.utc) + refresh_runs_for).timestamp() * 1000
+        return json.dumps({"claudeAiOauth": {"refreshTokenExpiresAt": refresh_expires_at}})
+
+    def enrol_and_list_spare(self):
+        with open(os.path.join(self.state_dir, "accounts", "uuid-spare.json"), "w") as handle:
+            json.dump({"name": "spare", "oauthAccount": {"accountUuid": "uuid-spare"}}, handle)
+        self.parked["uuid-spare"] = self.login()
+        self.write_config('ACCOUNTS="work personal spare"\n')
 
     def record_rotation(self, *arguments):
         if self.refusal:
@@ -2728,7 +2739,7 @@ class EnrolledPairFixture(unittest.TestCase):
                 config_dir=self.claude_dir,
                 accounts_dir=os.path.join(self.state_dir, "accounts"),
             ),
-            store=FakeStore(),
+            store=FakeStore(parked=self.parked),
             state_dir=self.state_dir,
             config=grazr.load_config(os.path.join(self.state_dir, "config.env")),
         )
@@ -2888,9 +2899,27 @@ class SwapTest(EnrolledPairFixture):
         """A third account, enrolled but left out of ACCOUNTS."""
         with open(os.path.join(self.state_dir, "accounts", "uuid-spare.json"), "w") as f:
             json.dump({"name": "spare", "oauthAccount": {"accountUuid": "uuid-spare"}}, f)
+        self.parked["uuid-spare"] = self.login()
 
     def swap_to(self, target):
         return self.invoke(lambda runtime: grazr.swap(runtime, target=target))
+
+    def test_the_key_passes_over_an_account_whose_refresh_has_run_out(self):
+        self.enrol_and_list_spare()
+        self.parked["uuid-personal"] = self.login(refresh_runs_for=timedelta(days=-1))
+
+        self.invoke(grazr.swap)
+
+        self.assertEqual(self.rotations[0][2:4], ("uuid-work", "uuid-spare"))
+
+    def test_a_named_account_whose_refresh_has_run_out_is_refused(self):
+        self.parked["uuid-personal"] = self.login(refresh_runs_for=timedelta(days=-1))
+
+        code, printed = self.swap_to("personal")
+
+        self.assertEqual(code, 1)
+        self.assertEqual(self.rotations, [])
+        self.assertIn("Not swapping to personal: its stored login has no refresh left. Enrol it again", printed)
 
     def test_a_named_account_is_the_one_it_moves_to(self):
         """A client that lets you pick the account, rather than grazr, needs a
@@ -3035,6 +3064,48 @@ class StatuslineTest(EnrolledPairFixture):
         self.run_statusline(self.payload(used=90))
 
         self.assertEqual(self.rotations[0][2:4], ("uuid-work", "uuid-personal"))
+
+    def test_an_account_with_no_stored_login_is_passed_over_for_the_next(self):
+        self.enrol_and_list_spare()
+        del self.parked["uuid-personal"]
+
+        self.run_statusline(self.payload(used=90))
+
+        self.assertEqual(self.rotations[0][2:4], ("uuid-work", "uuid-spare"))
+        with open(os.path.join(self.state_dir, "grazr.log")) as handle:
+            self.assertIn("Skipped personal: it has no stored login. Enrol it again", handle.read())
+
+    def test_an_account_whose_refresh_has_run_out_is_passed_over_for_the_next(self):
+        """Swapping to it would sign every pane out."""
+        self.enrol_and_list_spare()
+        self.parked["uuid-personal"] = self.login(refresh_runs_for=timedelta(days=-1))
+
+        self.run_statusline(self.payload(used=90))
+
+        self.assertEqual(self.rotations[0][2:4], ("uuid-work", "uuid-spare"))
+        with open(os.path.join(self.state_dir, "grazr.log")) as handle:
+            self.assertIn(
+                "Skipped personal: its stored login has no refresh left. Enrol it again", handle.read()
+            )
+
+    def test_a_stored_login_that_names_no_refresh_time_is_still_used(self):
+        self.parked["uuid-personal"] = json.dumps({"claudeAiOauth": {}})
+
+        self.run_statusline(self.payload(used=90))
+
+        self.assertEqual(self.rotations[0][2:4], ("uuid-work", "uuid-personal"))
+
+    def test_with_the_only_other_account_passed_over_it_stays_and_says_only_that(self):
+        del self.parked["uuid-personal"]
+
+        self.run_statusline(self.payload(used=90))
+        self.run_statusline(self.payload(used=91))
+
+        self.assertEqual(self.rotations, [])
+        with open(os.path.join(self.state_dir, "grazr.log")) as handle:
+            log = handle.read()
+        self.assertEqual(log.count("Skipped personal"), 1)
+        self.assertNotIn("Enrol a second account", log)
 
     def test_the_active_account_rotates_at_a_threshold_of_its_own(self):
         """30% left clears the global 15%, but work keeps 40% for itself, and

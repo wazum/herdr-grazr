@@ -270,6 +270,24 @@ def rotate(paths, store, active_id, next_id, snapshot):
     return _arrival_note(arriving)
 
 
+def unusable_login(store, account_id):
+    """Why this account's stored login cannot take over, or None. A swap to a
+    login with no refresh left signs every pane out. One that names no refresh
+    time says nothing either way, and is used."""
+    blob = store.read_parked(account_id)
+    if blob is None:
+        return "it has no stored login"
+    try:
+        refresh_expires_at = _epoch_milliseconds(
+            json.loads(blob)["claudeAiOauth"].get("refreshTokenExpiresAt")
+        )
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return None
+    if refresh_expires_at is not None and refresh_expires_at <= time.time() * 1000:
+        return "its stored login has no refresh left"
+    return None
+
+
 def _arrival_note(blob):
     """What to say about the credential a swap just installed, or None.
 
